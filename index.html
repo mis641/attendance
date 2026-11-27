@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Attendance</title>
+<style>
+  :root{
+    --green:#16a34a; --green2:#22c55e; --green-dark:#15803d;
+    --red:#dc2626; --red2:#ef4444; --red-dark:#b91c1c;
+    --ink:#1f2937; --muted:#6b7280; --card:#f3f1fb; --border:#e5e7eb;
+  }
+  *{box-sizing:border-box}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    margin:0;color:var(--ink);
+    background:linear-gradient(135deg,#eef2ff 0%,#f5f3ff 45%,#fdf4ff 100%);
+    min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px 14px;
+  }
+  .card{
+    width:100%;max-width:300px;background:var(--card);border-radius:16px;
+    box-shadow:0 1px 3px rgba(0,0,0,.07),0 8px 20px rgba(0,0,0,.08);
+    padding:20px 18px;
+  }
+  label{display:block;margin-bottom:6px;font-weight:600;font-size:12.5px;color:var(--ink)}
+  select{
+    width:100%;padding:9px 10px;font-size:13.5px;margin-bottom:16px;
+    border:1.5px solid var(--border);border-radius:9px;background:#fff;color:var(--ink);
+  }
+  select:focus{outline:none;border-color:#6366f1}
+  .actions{display:flex;gap:9px}
+  .btn{
+    flex:1;padding:12px 6px;border:none;border-radius:10px;font-weight:700;font-size:13px;
+    color:#fff;cursor:pointer;letter-spacing:.3px;
+    transition:transform .12s ease, opacity .12s ease;
+    box-shadow:0 3px 8px rgba(0,0,0,.14);
+  }
+  .btn.in{background:linear-gradient(135deg,var(--green2),var(--green))}
+  .btn.out{background:linear-gradient(135deg,var(--red2),var(--red))}
+  .btn:active:not(:disabled){transform:scale(.97)}
+  .btn:disabled{opacity:.4;box-shadow:none;cursor:not-allowed}
+  #msg{margin-top:14px;font-size:12px;line-height:1.5;color:var(--muted);min-height:16px}
+  #msg.ok{color:var(--green-dark);background:#f0fdf4;border:1px solid #bbf7d0;padding:9px 11px;border-radius:9px;font-weight:600}
+  #msg.warn{color:#92400e;background:#fffbeb;border:1px solid #fde68a;padding:9px 11px;border-radius:9px;font-weight:600}
+  #msg.err{color:var(--red-dark);background:#fef2f2;border:1px solid #fecaca;padding:9px 11px;border-radius:9px;font-weight:600}
+  #msg.wait{color:var(--muted);padding:2px 0}
+  #msg.alert{background:#fef2f2;color:var(--red-dark);border:1px solid #fecaca;padding:10px 12px;border-radius:9px;font-weight:600}
+  #msg.alert ul{margin:6px 0 0;padding-left:18px;font-weight:500}
+  #msg.alert li{margin-bottom:3px}
+  .settings-link{display:inline-block;margin-top:8px;padding:7px 13px;background:#2563eb;color:#fff !important;border-radius:7px;text-decoration:none;font-weight:600;font-size:11.5px}
+  .retry-btn{display:inline-block;margin-top:8px;margin-left:6px;padding:7px 13px;background:#16a34a;color:#fff !important;border:none;border-radius:7px;font-weight:600;font-size:11.5px;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="card">
+  <label for="emp">Select your name</label>
+  <select id="emp" onchange="empChanged()">
+    <option value="">Loading employees…</option>
+  </select>
+
+  <div class="actions">
+    <button type="button" id="inBtn" class="btn in" disabled>Punch In</button>
+    <button type="button" id="outBtn" class="btn out" disabled>Punch Out</button>
+  </div>
+
+  <div id="msg"></div>
+</div>
+
+<script>
+  /* ====================================================================
+     PASTE YOUR APPS SCRIPT WEB APP URL HERE
+     (Deploy → Manage deployments → copy the URL that ends in /exec)
+  ==================================================================== */
+  const SCRIPT_URL = "https://script.google.com/a/macros/axiomstudio.in/s/AKfycby3BhmnLTuXviU2mPoKn32h92-2Uq1OvZPqNcNrCqZnchKZZgitjbzLaTdMQcYgLVFA/exec";
+
+  var sel = document.getElementById('emp'), msg = document.getElementById('msg');
+  var inBtn = document.getElementById('inBtn'), outBtn = document.getElementById('outBtn');
+  var loc = '', KEY = 'axiom_emp';
+  var busy = false;
+  var doneToday = { in: false, out: false };
+  var lastPunchType = null;
+  var isAndroid = /Android/i.test(navigator.userAgent);
+  var isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  var SETTINGS_INTENT = 'intent://#Intent;action=android.settings.LOCATION_SOURCE_SETTINGS;end';
+
+  function note(type, h){ msg.className = type; msg.innerHTML = h; }
+
+  function applyBtnStates(){
+    var emp = sel.value;
+    inBtn.disabled = !emp || busy || doneToday.in;
+    outBtn.disabled = !emp || busy || doneToday.out;
+    inBtn.innerHTML = doneToday.in ? '✓ Punched In' : 'Punch In';
+    outBtn.innerHTML = doneToday.out ? '✓ Punched Out' : 'Punch Out';
+  }
+
+  // ---- Load employee list from Apps Script on page load ----
+  fetch(SCRIPT_URL + '?action=employees')
+    .then(r => r.json())
+    .then(emps => {
+      sel.innerHTML = '<option value="">Select your name</option>' +
+        emps.map(e => `<option value="${e.id}">${e.id} - ${e.name}</option>`).join('');
+      try { var saved = localStorage.getItem(KEY); if (saved) sel.value = saved; } catch (e) {}
+      if (sel.value) refresh(); else note('warn', 'Select your name to continue.');
+    })
+    .catch(() => {
+      sel.innerHTML = '<option value="">Could not load list</option>';
+      note('err', 'Could not load employee list. Check your internet connection and reload.');
+    });
+
+  function empChanged(){
+    try { localStorage.setItem(KEY, sel.value); } catch (e) {}
+    refresh();
+  }
+
+  function refresh(){
+    var emp = sel.value;
+    doneToday = { in: false, out: false };
+    applyBtnStates();
+    if (!emp){ note('warn', 'Select your name to continue.'); return; }
+    note('wait', "Checking today's status…");
+    fetch(SCRIPT_URL + '?action=status&emp=' + encodeURIComponent(emp))
+      .then(r => r.json())
+      .then(st => {
+        if (st.error) { applyBtnStates(); note('err', "Could not check today's status: " + st.error); return; }
+        doneToday = st; applyBtnStates();
+        var parts = [];
+        if (doneToday.in) parts.push('Punch In already done today');
+        if (doneToday.out) parts.push('Punch Out already done today');
+        note(parts.length ? 'warn' : 'ok', parts.length ? parts.join(' · ') + '.' : 'Ready.');
+      })
+      .catch(err => { applyBtnStates(); note('err', "Could not check today's status: " + err.message); });
+  }
+
+  function locationHelpHtml(reasonLine){
+    var steps = '';
+    if (isIOS) {
+      steps =
+        '<li><b>iPhone:</b> Settings → Privacy &amp; Security → Location Services → ' +
+        'Location Services (top) → ON. Then scroll to <b>Safari Websites</b> and set it to ' +
+        '"Ask Next Time" or "While Using the App".</li>' +
+        '<li>Go back to this page and tap the button again — allow the popup when it appears.</li>';
+    } else if (isAndroid) {
+      steps =
+        '<li><b>Android/Samsung:</b> Make sure phone Location is ON (Quick settings → Location).</li>' +
+        '<li>In Chrome: tap the ⋮ menu → Settings → Site settings → Location → allow this site. ' +
+        'Or tap the 🔒/ⓘ icon next to the address bar → Permissions → Location → Allow.</li>';
+    } else {
+      steps =
+        '<li>Open your browser\'s site settings for this page and allow Location.</li>' +
+        '<li>Make sure your device\'s Location/GPS is turned on.</li>';
+    }
+    var settingsBtn = isAndroid
+      ? '<a class="settings-link" href="' + SETTINGS_INTENT + '">Open Location Settings</a>'
+      : '';
+    return '📍 ' + reasonLine +
+      '<ul>' + steps + '</ul>' +
+      settingsBtn +
+      '<button type="button" class="retry-btn" onclick="retryLocation()">🔄 Try Again</button>';
+  }
+
+  function retryLocation(){
+    if (lastPunchType) punch(lastPunchType);
+  }
+
+  function punch(type){
+    if (busy) return;
+    lastPunchType = type;
+    var emp = sel.value;
+    if (!emp){ note('warn', 'Select your name first.'); return; }
+    if (doneToday[type]){ note('warn', 'Already punched ' + (type === 'in' ? 'In' : 'Out') + ' today.'); return; }
+    busy = true; applyBtnStates();
+    if (loc) { doSubmit(emp, type); return; }
+    note('wait', 'Requesting location access… tap Allow if your browser asks.');
+    if (!navigator.geolocation){
+      busy = false; applyBtnStates();
+      note('alert', '📍 This browser does not support location, so punch cannot be recorded.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(function(p){
+      loc = 'https://maps.google.com/?q=' + p.coords.latitude.toFixed(6) + ',' + p.coords.longitude.toFixed(6);
+      doSubmit(emp, type);
+    }, function(err){
+      busy = false; applyBtnStates();
+      var reasonLine;
+      if (err.code === 1) {
+        reasonLine = 'Location access was denied for this site.';
+      } else if (err.code === 2) {
+        reasonLine = "Your phone's Location (GPS) seems to be OFF, or signal is weak.";
+      } else {
+        reasonLine = "Could not get your location (timed out).";
+      }
+      note('alert', locationHelpHtml(reasonLine));
+    }, {enableHighAccuracy:true, timeout:15000, maximumAge:0});
+  }
+
+  function doSubmit(emp, type){
+    note('wait', (type === 'in' ? 'Punching in' : 'Punching out') + '…');
+    fetch(SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // avoids CORS preflight
+      body: JSON.stringify({ empId: emp, type: type, loc: loc })
+    })
+      .then(r => r.json())
+      .then(r => {
+        busy = false;
+        if (r.ok === false) { applyBtnStates(); note('err', 'Failed: ' + r.error + ' — tap the button to try again.'); return; }
+        doneToday[type] = true;
+        applyBtnStates();
+        note('ok', '✅ ' + r.name + ' — Punch ' + (r.type === 'in' ? 'In' : 'Out') + ' recorded at ' + r.time + '.');
+      })
+      .catch(err => {
+        busy = false; applyBtnStates();
+        note('err', 'Failed: ' + err.message + ' — tap the button to try again.');
+      });
+  }
+
+  inBtn.addEventListener('click', function(){ punch('in'); });
+  outBtn.addEventListener('click', function(){ punch('out'); });
+</script>
+</body>
+</html>
