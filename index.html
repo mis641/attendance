@@ -77,6 +77,7 @@
   var inBtn = document.getElementById('inBtn'), outBtn = document.getElementById('outBtn');
   var loc = '', KEY = 'axiom_emp';
   var busy = false;
+  var busyTimer = null;
   var doneToday = { in: false, out: false };
   var lastPunchType = null;
   var isAndroid = /Android/i.test(navigator.userAgent);
@@ -84,6 +85,17 @@
   var SETTINGS_INTENT = 'intent://#Intent;action=android.settings.LOCATION_SOURCE_SETTINGS;end';
 
   function note(type, h){ msg.className = type; msg.innerHTML = h; }
+
+  function startWatchdog(){
+    clearWatchdog();
+    busyTimer = setTimeout(function(){
+      busy = false; applyBtnStates();
+      note('err', 'Taking too long — please check your internet connection and tap the button again.');
+    }, 25000);
+  }
+  function clearWatchdog(){
+    if (busyTimer){ clearTimeout(busyTimer); busyTimer = null; }
+  }
 
   function applyBtnStates(){
     var emp = sel.value;
@@ -169,10 +181,11 @@
     if (!emp){ note('warn', 'Select your name first.'); return; }
     if (doneToday[type]){ note('warn', 'Already punched ' + (type === 'in' ? 'In' : 'Out') + ' today.'); return; }
     busy = true; applyBtnStates();
+    startWatchdog();
     if (loc) { doSubmit(emp, type); return; }
     note('wait', 'Requesting location access… tap Allow if your browser asks.');
     if (!navigator.geolocation){
-      busy = false; applyBtnStates();
+      busy = false; applyBtnStates(); clearWatchdog();
       note('alert', '📍 This browser does not support location, so punch cannot be recorded.');
       return;
     }
@@ -180,7 +193,7 @@
       loc = 'https://maps.google.com/?q=' + p.coords.latitude.toFixed(6) + ',' + p.coords.longitude.toFixed(6);
       doSubmit(emp, type);
     }, function(err){
-      busy = false; applyBtnStates();
+      busy = false; applyBtnStates(); clearWatchdog();
       var reasonLine;
       if (err.code === 1) {
         reasonLine = 'Location access was denied for this site.';
@@ -202,6 +215,7 @@
     })
       .then(r => r.json())
       .then(r => {
+        clearWatchdog();
         busy = false;
         if (r.ok === false) { applyBtnStates(); note('err', 'Failed: ' + r.error + ' — tap the button to try again.'); return; }
         doneToday[type] = true;
@@ -209,6 +223,7 @@
         note('ok', '✅ ' + r.name + ' — Punch ' + (r.type === 'in' ? 'In' : 'Out') + ' recorded at ' + r.time + '.');
       })
       .catch(err => {
+        clearWatchdog();
         busy = false; applyBtnStates();
         note('err', 'Failed: ' + err.message + ' — tap the button to try again.');
       });
