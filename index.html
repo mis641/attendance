@@ -108,7 +108,8 @@
   // ---- Load employee list from Apps Script on page load ----
   fetch(SCRIPT_URL + '?action=employees')
     .then(r => r.json())
-    .then(emps => {
+    .then(data => {
+      var emps = data.employees || data || [];
       sel.innerHTML = '<option value="">Select your name</option>' +
         emps.map(e => `<option value="${e.id}">${e.id} - ${e.name}</option>`).join('');
       try { var saved = localStorage.getItem(KEY); if (saved) sel.value = saved; } catch (e) {}
