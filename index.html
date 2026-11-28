@@ -54,7 +54,7 @@
 <body>
 <div class="card">
   <label for="emp">Select your name</label>
-  <select id="emp" onchange="empChanged()">
+  <select id="emp" onchange="empChanged()" autocomplete="off">
     <option value="">Loading employees…</option>
   </select>
 
@@ -232,6 +232,17 @@
 
   inBtn.addEventListener('click', function(){ punch('in'); });
   outBtn.addEventListener('click', function(){ punch('out'); });
+
+  // Safety net: some browsers silently restore the <select>'s previous value on
+  // reload/back-forward navigation AFTER our script already ran, without firing
+  // a 'change' event — which left the buttons stuck in their initial disabled
+  // state even though a name shows selected. Re-check shortly after load and on
+  // bfcache restores, and resync if needed.
+  function resyncIfStale(){
+    if (sel.value && inBtn.disabled && outBtn.disabled && !busy) { refresh(); }
+  }
+  window.addEventListener('pageshow', function(){ setTimeout(resyncIfStale, 150); });
+  setTimeout(resyncIfStale, 600);
 </script>
 </body>
 </html>
